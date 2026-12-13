@@ -25,22 +25,23 @@ dw = w[1] - w[0]
 kex = k[:, banda]                                  # k exato na banda
 kap = np.sqrt(a[:, None]*w**2 + b[:, None])        # k da KGE (reta)
 
-# fonte no tempo:  s(t) = sin(2 pi f0 t) * exp(-((t - t0)/sig0)^2)
-f0   = 100.0                             # frequência da portadora (Hz)
+f0 = 100.0                               # frequência central (Hz)
 sig0 = 1/(10*np.pi)                      # largura do envelope (s)
-t0   = 0.15                              # centro do pulso (s)
-# espectro (transformada de Fourier) dessa fonte, usado só entre 80 e 120 Hz
+t0 = 0.15                                # atraso da fonte (s)
+# fonte s(t) = sin(2 pi f0 t) exp(-((t - t0)/sig0)^2): espectro usado entre 80 e 120 Hz
 Sa = 0.5j*sig0*np.sqrt(np.pi)*np.exp(-(sig0*(w - 2*np.pi*f0)/2)**2)*np.exp(-2j*np.pi*f0*t0)
 
-t = np.arange(0, 4, 0.0005)             # tempo (s)
+t = np.arange(0, 4, 0.002)               # tempo (s)
 E = np.exp(-1j*np.outer(t - t0, w))      # e^{-i w (t - t0)}
 
 # ---------------------------------------------------------------------
-# 2. ERRO DO NÚMERO DE ONDA:  dk = k da KGE - k exato
+# 2. ERRO DE FASE E ALCANCE:  dphi = dk * r,  critério |dphi| < pi/4
 # ---------------------------------------------------------------------
-dk = kap - kex
+dk = kap - kex                           # erro do número de onda
+rmax = (np.pi/4)/np.maximum(np.abs(dk), 1e-12)     # alcance (m)
 
-plt.figure(figsize=(6, 4))
+plt.figure(figsize=(10, 4))
+plt.subplot(1, 2, 1)
 for n in range(4):
     plt.plot(fb, dk[n], label="modo %d" % (n+1))
 plt.title("Erro do número de onda")
@@ -48,8 +49,16 @@ plt.xlabel("frequência (Hz)")
 plt.ylabel("k da KGE - k exato (1/m)")
 plt.legend()
 plt.grid(True)
+plt.subplot(1, 2, 2)
+for n in range(4):
+    plt.semilogy(fb, rmax[n]/1000, label="modo %d" % (n+1))
+plt.title("Alcance com erro de fase < pi/4")
+plt.xlabel("frequência (Hz)")
+plt.ylabel("r máximo (km)")
+plt.legend()
+plt.grid(True, which="both")
 plt.tight_layout()
-plt.savefig("parte3_fig1_erro_de_k.png", dpi=150)
+plt.savefig("parte3_fig1_erro_de_fase.png", dpi=150)
 
 # ---------------------------------------------------------------------
 # 3. PULSO NO TEMPO EM VÁRIAS DISTÂNCIAS (exato e KGE)
@@ -57,30 +66,24 @@ plt.savefig("parte3_fig1_erro_de_k.png", dpi=150)
 # ---------------------------------------------------------------------
 rs = [1500.0, 3000.0]                    # distâncias mostradas (m)
 
-# calcula os pulsos (exato e KGE) em rs
-sx = np.zeros((4, 2, len(t)))
-sk = np.zeros((4, 2, len(t)))
+plt.figure(figsize=(10, 9))
 for n in range(4):
     for ir in range(2):
-        sx[n, ir] = (E @ (Sa*1j/(2*kex[n])*np.exp(1j*kex[n]*rs[ir])*dw)).real/np.pi
-        sk[n, ir] = (E @ (Sa*1j/(2*kap[n])*np.exp(1j*kap[n]*rs[ir])*dw)).real/np.pi
-
-# figura 2: exato e KGE sobrepostos
-plt.figure(figsize=(16, 12))
-for n in range(4):
-    for ir in range(2):
-        i1 = np.argmax(np.abs(sx[n, ir]))
+        r  = rs[ir]
+        sx = (E @ (Sa*1j/(2*kex[n])*np.exp(1j*kex[n]*r)*dw)).real/np.pi
+        sk = (E @ (Sa*1j/(2*kap[n])*np.exp(1j*kap[n]*r)*dw)).real/np.pi
         plt.subplot(4, 2, 2*n + ir + 1)
-        plt.plot(t, sx[n, ir], "k", label="exato")
-        plt.plot(t, sk[n, ir], "r--", label="KGE")
-        plt.xlim(t[i1] - 0.12, t[i1] + 0.12)
-        plt.title("modo %d, r = %d m" % (n+1, rs[ir]))
+        plt.plot(t, sx, "k", label="exato")
+        plt.plot(t, sk, "r--", label="KGE")
+        i1 = np.argmax(np.abs(sx))                    # zoom em torno do pulso
+        plt.xlim(t[i1] - 0.25, t[i1] + 0.25)
+        plt.title("modo %d, r = %d m" % (n+1, r))
         plt.xlabel("tempo (s)")
         plt.grid(True)
         if n == 0 and ir == 0:
             plt.legend()
 plt.tight_layout()
-plt.savefig("parte3_fig2_pulsos.png", dpi=130)
+plt.savefig("parte3_fig2_pulsos.png", dpi=150)
 
 # ---------------------------------------------------------------------
 # 4. ERRO RELATIVO DO PULSO CONTRA A DISTÂNCIA
@@ -105,9 +108,20 @@ plt.grid(True)
 plt.tight_layout()
 plt.savefig("parte3_fig3_erro_vs_distancia.png", dpi=150)
 
-# erro do pulso em 1500 e 3000 m
-print("modo   erro(1500 m) %   erro(3000 m) %")
+# ---------------------------------------------------------------------
+# 5. TABELA: atraso de grupo e erro, modo a modo
+#    atraso = r * dk/dw ;  diferença KGE - exato em r = 1500 m
+# ---------------------------------------------------------------------
+i100 = np.argmin(np.abs(fb - 100))
+r    = 1500.0
+ir   = np.argmin(np.abs(rr - r))
+print("modo  dk(100Hz)   r_max(80/100/120 Hz) km   dt(1500 m) ms   erro(1500 m) %")
 for n in range(4):
-    print("  %d      %6.2f          %6.2f" % (n+1, err[n, 14], err[n, 29]))
+    tg_ex = np.gradient(kex[n], w)[i100]             # 1/vg exato
+    tg_ap = np.gradient(kap[n], w)[i100]             # 1/vg KGE
+    i80, i120 = 0, len(fb) - 1
+    print("  %d   %9.2e   %6.1f %6.1f %6.1f        %7.2f        %6.2f" %
+          (n+1, dk[n, i100], rmax[n, i80]/1000, rmax[n, i100]/1000,
+           rmax[n, i120]/1000, 1000*r*(tg_ap - tg_ex), err[n, ir]))
 
 plt.show()

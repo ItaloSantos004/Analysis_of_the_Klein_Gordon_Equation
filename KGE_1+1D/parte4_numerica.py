@@ -2,6 +2,8 @@
 # PARTE IV: solver 1D da KGE por diferenças finitas (leapfrog), modos 1 a 4
 #   a*A_tt - A_xx + M^2*A = s(t)*delta(x),   a = 1/c*^2,  M^2 = -b
 # c*, H* de cada modo vêm da regressão (pekeris_parametros.txt).
+# Bordas absorventes: PML nos dois lados (esquema de 1a ordem da Parte V,
+# que sem amortecimento é o mesmo leapfrog de 2a ordem).
 # Testes: 1) comparação com a solução exata da KGE e com a exata do Pekeris
 #         2) erro contra dx (convergência)
 #         3) estabilidade (CFL com o termo de massa)
@@ -28,7 +30,10 @@ t0   = 0.15                              # centro do pulso (s)
 Sa = 0.5j*sig0*np.sqrt(np.pi)*np.exp(-(sig0*(w - 2*np.pi*f0)/2)**2)*np.exp(-2j*np.pi*f0*t0)
 
 T  = 3.0                                 # tempo total (s)
-L  = 4000.0                              # domínio [-L, L]: a reflexão da borda chega depois de T
+xa = -300.0                              # borda física esquerda (m)
+xb = 3300.0                              # borda física direita (m)
+Lp = 150.0                               # espessura de cada PML (m)
+sm = 2400.0                              # amortecimento máximo da PML (1/s)
 rs = [1500.0, 3000.0]                    # receptores (m)
 dxs = [2.0, 1.0, 0.5, 0.25]              # malhas (m)
 
@@ -47,26 +52,37 @@ for n in range(4):
 
     for ip in range(len(dxs)):
         dx = dxs[ip]
-        x  = np.arange(-L, L + dx/2, dx)
+        x  = np.arange(xa - Lp, xb + Lp + dx/2, dx)
         N  = len(x)
         dt = 0.8*2/(c*np.sqrt(4/dx**2 + M2))      # 80% do limite de estabilidade
         nt = int(T/dt)
         tt = dt*np.arange(nt)
-        ss = (np.exp(-1j*np.outer(tt - t0, w)) @ (Sa*dw)).real/np.pi   # fonte s(t)
-        Et = np.exp(-1j*np.outer(tt + dt - t0, w))   # rec[n] é o tempo (n+1)*dt
+        Et = np.exp(-1j*np.outer(tt + dt - t0, w))   # rec[it] é o tempo (it+1)*dt
+        sh = (Et @ (Sa*dw)).real/np.pi               # fonte s(t) em (it+1)*dt (centro do passo)
+
+        # amortecimento da PML: zero na região física, cresce com o quadrado nas camadas
+        sig = np.zeros(N)
+        sig[x < xa] = sm*((xa - x[x < xa])/Lp)**2
+        sig[x > xb] = sm*((x[x > xb] - xb)/Lp)**2
+        sgh = 0.5*(sig[1:] + sig[:-1])
 
         isrc = np.argmin(np.abs(x))
         irec = [np.argmin(np.abs(x - r)) for r in rs]
-        Aold = np.zeros(N)
-        A    = np.zeros(N)
-        rec  = np.zeros((2, nt))
+        A   = np.zeros(N)
+        wa  = np.zeros(N)
+        wb  = np.zeros(N)
+        psi = np.zeros(N - 1)
+        rec = np.zeros((2, nt))
         for it in range(nt):
-            lap = np.zeros(N)
-            lap[1:-1] = (A[2:] - 2*A[1:-1] + A[:-2])/dx**2
-            S = np.zeros(N)
-            S[isrc] = ss[it]/dx                       # delta no nó da fonte
-            Anew = 2*A - Aold + (dt**2/a)*(lap - M2*A + S)
-            Aold, A = A, Anew
+            # A_t = w ; psi_t + sig psi = w_x ; wa_t + sig wa = c^2 psi_x ; wb_t = -c^2 M^2 A
+            w_  = wa + wb
+            psi = (psi*(1 - sgh*dt/2) + dt*(w_[1:] - w_[:-1])/dx)/(1 + sgh*dt/2)
+            A   = A + dt*w_
+            dps = np.zeros(N)
+            dps[1:-1] = (psi[1:] - psi[:-1])/dx
+            wa  = (wa*(1 - sig*dt/2) + dt*c**2*dps)/(1 + sig*dt/2)
+            wb  = wb - dt*c**2*M2*A
+            wb[isrc] += dt*c**2*sh[it]/dx                 # delta no nó da fonte
             rec[0, it] = A[irec[0]]
             rec[1, it] = A[irec[1]]
 

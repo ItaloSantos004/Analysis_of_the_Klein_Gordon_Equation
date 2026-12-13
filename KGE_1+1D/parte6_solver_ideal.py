@@ -21,7 +21,7 @@ cw = 1500.0
 h0 = 60.0                                 # profundidade na fonte
 zs = 15.0
 zr = 20.0
-alfas = [0.5, 1.0]
+alfas = [0.0, 0.5, 1.0]                   # 0 = guia plano
 dxs = [0.2, 0.1]                          # malhas do solver (m)
 Lp = 150.0                                # PML
 sm = 2400.0
@@ -31,7 +31,9 @@ tmax = 2.0
 fb = np.arange(80, 120.001, 0.25)
 w  = 2*np.pi*fb
 dw = w[1] - w[0]
-Sa = np.exp(-((fb - 100)/10)**2)
+# fonte s(t) = sin(2 pi f0 t) exp(-((t - t0)/sig0)^2): espectro (so 80-120 Hz), igual as partes 4 e 5
+f0, sig0 = 100.0, 1/(10*np.pi)
+Sa = 0.5j*sig0*np.sqrt(np.pi)*np.exp(-(sig0*(w - 2*np.pi*f0)/2)**2)*np.exp(-2j*np.pi*f0*0.15)
 t0 = 0.15
 t  = np.arange(0, 4, 0.001)
 tjan = np.clip((2.0 - t)/0.2, 0, 1)       # janela de 2 s (com taper de 0.2 s)
@@ -49,21 +51,28 @@ i1000 = int(np.argmin(np.abs(dr - 1000)))
 fbi = np.arange(80, 120.0001, 0.025)
 wi  = 2*np.pi*fbi
 dwi = wi[1] - wi[0]
-Sai = np.exp(-((fbi - 100)/10)**2)
+Sai = 0.5j*sig0*np.sqrt(np.pi)*np.exp(-(sig0*(wi - 2*np.pi*f0)/2)**2)*np.exp(-2j*np.pi*f0*0.15)
 Ei  = np.exp(-1j*np.outer(t - t0, wi))
 sIm = {}
 for alfa in alfas:
-    al   = np.radians(alfa)
-    ta   = np.tan(al)
-    nimg = int(round(180.0/alfa))
-    xa   = h0/ta                                    # distancia do vertice ate a fonte
-    rs, fs_ = np.hypot(xa, zs), np.arctan2(zs, xa)  # fonte em polares (vertice na origem)
-    xrr  = xa + dr
-    rr, fr_ = np.hypot(xrr, zr), np.arctan2(zr, xrr)
-    m    = np.arange(nimg)
-    fim  = np.concatenate([fs_ + 2*m*al, -fs_ + 2*m*al])      # angulos das imagens
-    sg   = np.concatenate([np.ones(nimg), -np.ones(nimg)])    # sinais
-    Rd   = np.sqrt(rs**2 + rr[None, :]**2 - 2*rs*rr[None, :]*np.cos(fim[:, None] - fr_[None, :]))
+    if alfa == 0:
+        # guia plano: imagens da fonte na superficie e no fundo, z = 2 m h0 +- zs
+        m   = np.arange(-60, 61)
+        zim = np.concatenate([2*m*h0 + zs, 2*m*h0 - zs])
+        sg  = np.concatenate([np.ones(len(m)), -np.ones(len(m))])
+        Rd  = np.sqrt(dr[None, :]**2 + (zr - zim[:, None])**2)
+    else:
+        al   = np.radians(alfa)
+        ta   = np.tan(al)
+        nimg = int(round(180.0/alfa))
+        xa   = h0/ta                                    # distancia do vertice ate a fonte
+        rs, fs_ = np.hypot(xa, zs), np.arctan2(zs, xa)  # fonte em polares (vertice na origem)
+        xrr  = xa + dr
+        rr, fr_ = np.hypot(xrr, zr), np.arctan2(zr, xrr)
+        m    = np.arange(nimg)
+        fim  = np.concatenate([fs_ + 2*m*al, -fs_ + 2*m*al])      # angulos das imagens
+        sg   = np.concatenate([np.ones(nimg), -np.ones(nimg)])    # sinais
+        Rd   = np.sqrt(rs**2 + rr[None, :]**2 - 2*rs*rr[None, :]*np.cos(fim[:, None] - fr_[None, :]))
     pim  = np.zeros((len(fbi), nr), complex)
     for q in range(len(fbi)):
         pim[q] = (sg[:, None]*1j/4*hankel1(0, wi[q]/cw*Rd)).sum(axis=0)
@@ -78,7 +87,10 @@ for caso in ["ideal"]:
     for alfa in alfas:
         ta = np.tan(np.radians(alfa))
         for dxt in dxs:
-            nL = int(round(15.0/ta/dxt))                 # borda esquerda em h = 45 m
+            if alfa == 0:
+                nL = int(round(300.0/dxt))               # guia plano: 300 m a esquerda (150 m de PML)
+            else:
+                nL = int(round(15.0/ta/dxt))             # borda esquerda em h = 45 m
             nR = int(round(1700.0/dxt))
             x  = dxt*np.arange(-nL, nR + 1)
             N  = len(x)
@@ -133,9 +145,9 @@ for alfa in alfas:
 # 5. FIGURAS
 # ---------------------------------------------------------------------
 # ideal: pulsos em d = 1000 m
-plt.figure(figsize=(10, 4))
+plt.figure(figsize=(14, 4))
 for ia, alfa in enumerate(alfas):
-    plt.subplot(1, 2, ia + 1)
+    plt.subplot(1, 3, ia + 1)
     plt.plot(t, sIm[alfa][:, i1000], "k", label="imagens (exato)")
     plt.plot(t, pulso[("ideal", alfa, dxs[1])][:, i1000], "r--", label="KGE no tempo, dx = %.1f" % dxs[1])
     pk = t[np.argmax(np.abs(sIm[alfa][:, i1000]))]

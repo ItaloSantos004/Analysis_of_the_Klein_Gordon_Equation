@@ -25,7 +25,9 @@ J = 14
 fb = np.arange(80, 120.001, 0.25)         # pulso: soma de Fourier em 80-120 Hz
 w  = 2*np.pi*fb
 dw = w[1] - w[0]
-Sa = np.exp(-((fb - 100)/10)**2)
+# fonte s(t) = sin(2 pi f0 t) exp(-((t - t0)/sig0)^2): espectro (so 80-120 Hz), igual as partes 4 e 5
+f0, sig0 = 100.0, 1/(10*np.pi)
+Sa = 0.5j*sig0*np.sqrt(np.pi)*np.exp(-(sig0*(w - 2*np.pi*f0)/2)**2)*np.exp(-2j*np.pi*f0*0.15)
 t0 = 0.15
 
 xv0, xv1 = -100.0, 1700.0                 # janela mostrada (x): vai ate o fim do dominio, com a PML
